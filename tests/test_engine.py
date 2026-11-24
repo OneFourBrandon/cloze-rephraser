@@ -72,6 +72,25 @@ class GenerateTests(unittest.TestCase):
         self.assertTrue(chat.calls[0][-1]["content"].startswith("[[1:Insulin]] is secreted"))
 
 
+    def test_prompt_lists_every_stored_alternate(self):
+        template = cloze.build_template(SRC)
+        stored = [cloze.restore(template, GOOD), cloze.restore(template, GOOD2)]
+        third = "From the pancreas comes [[1:Insulin]], made by its [[2:beta cells]]."
+        chat = scripted(third)
+        r = generate(SRC, chat, avoid=stored)
+        self.assertTrue(r.ok)
+        prompt_text = chat.calls[0][-1]["content"]
+        self.assertIn("- In the pancreas, the beta cells release Insulin.", prompt_text)
+        self.assertIn("- Release of Insulin is the job of the pancreatic beta cells.", prompt_text)
+
+    def test_near_duplicate_of_stored_alternate_is_rejected(self):
+        stored = [cloze.restore(cloze.build_template(SRC), GOOD)]
+        same_but_for_case_and_punctuation = "in the pancreas the [[2:beta cells]] release [[1:Insulin]]"
+        r = generate(SRC, scripted(same_but_for_case_and_punctuation), avoid=stored, max_attempts=2)
+        self.assertFalse(r.ok)
+        self.assertIn("already stored", r.reason)
+
+
 class EngineTests(unittest.TestCase):
     def run_jobs(self, engine, jobs):
         done = threading.Event()

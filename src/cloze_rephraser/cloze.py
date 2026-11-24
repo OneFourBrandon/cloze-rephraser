@@ -353,6 +353,19 @@ def analyze_field(text: str, min_words: int = 3, max_chars: int = 3000) -> Templ
     return template
 
 
+def same_wording(a: str, b: str) -> bool:
+    """Two field texts read the same, ignoring case, spacing, punctuation and markup."""
+
+    def key(text: str) -> str:
+        try:
+            text = TOKEN_RE.sub(lambda m: m.group(2), build_template(text).llm_text)
+        except Unsupported:
+            pass
+        return " ".join(_WORD.findall(plain_text(text).casefold()))
+
+    return key(a) == key(b)
+
+
 def source_hash(text: str) -> str:
     return hashlib.sha1((PROMPT_VERSION + "\0" + text).encode("utf-8")).hexdigest()
 

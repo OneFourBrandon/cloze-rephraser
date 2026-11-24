@@ -90,6 +90,7 @@ class Pin:
     note_mod: int
     # field ord -> (source hash of the base text, alternate shown, never shown before)
     fields: dict[int, tuple[str, str, bool]] = field(default_factory=dict)
+    first_review: bool = False  # never reviewed before: show the base card
 
 
 class Rephraser:
@@ -178,6 +179,8 @@ class Rephraser:
             pin = self._pin_for(card, note)
             rewritten = {i: text for i, (_h, text, _f) in pin.fields.items()}
             if not rewritten:
+                if pin.first_review:
+                    self.last_render["shown"] = "original (first review)"
                 return
             link = bool(self.config["show_original_link"])
             if card.id in self.showing_original:
@@ -210,6 +213,12 @@ class Rephraser:
         if pin is not None and pin.note_mod == note.mod:
             return pin
         pin = Pin(note_mod=note.mod)
+        if self.config["original_on_first_review"] and card.reps == 0:
+            # First time this card is ever shown: learn it from the base text.
+            # An alternate is generated meanwhile for the second showing.
+            pin.first_review = True
+            self.pins[card.id] = pin
+            return pin
         typed = "type:cloze" in card.template().get("qfmt", "") + card.template().get("afmt", "")
         for ord_, text, src_hash in self._cloze_fields(note):
             alternates = self.cache.alternates(note.id, ord_, src_hash)  # type: ignore[union-attr]
@@ -382,6 +391,12 @@ class Rephraser:
             self._ineligible.add(key)
         if result.ok:
             try:
+                # The prompt listed the stored alternates and the engine has
+                # already rejected repeats of them; check the store once more
+                # in case it changed while the call was running.
+                stored = self.cache.alternates(nid, ord_, src_hash)
+                if any(cloze.same_wording(result.text, a.text) for a in stored):  # type: ignore[arg-type]
+                    return
                 self.cache.add(
                     nid, ord_, src_hash, result.text, int(self.config["max_alternates"])  # type: ignore[arg-type]
                 )

@@ -1,6 +1,7 @@
 {
   "enabled": true,
   "model": "~deepseek/deepseek-flash-latest",
+  "original_on_first_review": true,
   "max_alternates": 5,
   "prefetch_cards": 1,
   "show_original_shortcut": "Alt+O",

@@ -47,6 +47,7 @@ def start(log: list[dict]) -> ThreadingHTTPServer:
                 "reasoning": body.get("reasoning"),
                 "text": text,
                 "version": version,
+                "avoid": avoid,
                 "retry": retry,
             }
             log.append(entry)

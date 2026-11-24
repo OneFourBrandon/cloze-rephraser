@@ -71,8 +71,8 @@ def generate(
             reason = str(e)
             messages = prompt.retry_messages(base, output, reason)
             continue
-        if any(cloze.plain_text(rewritten) == cloze.plain_text(a) for a in (avoid or [])):
-            reason = "same as an earlier wording"
+        if any(cloze.same_wording(rewritten, a) for a in (avoid or [])):
+            reason = "same as a wording that is already stored"
             messages = prompt.retry_messages(base, output, reason)
             continue
         return Result(rewritten, "ok", "", attempts)

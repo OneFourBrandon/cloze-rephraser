@@ -2,6 +2,7 @@ Use **Tools → Cloze Rephraser…** (or the Config button here) for the setting
 
 - `enabled`: rephrase cloze cards during review.
 - `model`: OpenRouter model ID. Default `~deepseek/deepseek-flash-latest`.
+- `original_on_first_review`: the first time a card is ever shown, show the original text; rephrase from the second showing on.
 - `max_alternates`: how many alternate wordings to store per note. One new alternate is generated per review until the note has this many; after that nothing more is generated and one of them is picked at random.
 - `prefetch_cards`: how many upcoming cards get an alternate generated ahead of time (default 1).
 - `show_original_shortcut`: key that toggles the original text for the current card. Empty disables it.

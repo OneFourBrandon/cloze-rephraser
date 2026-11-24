@@ -44,6 +44,7 @@ In the dialog:
 | Rephrase cloze cards during review | on | Master switch. |
 | OpenRouter API key | none | See above. |
 | Model ID | `~deepseek/deepseek-flash-latest` | Any OpenRouter model ID. This is the same model Anki Explainer uses by default. |
+| Show the original the first time a card is seen | on | A card you have never reviewed shows the note's own text. Rephrasing starts at its second showing. |
 | Alternates stored per note | 5 | How many different wordings to keep per note. See the policy below. |
 | Cards prepared ahead | 1 | How many upcoming cards get a wording generated before you reach them. |
 | Show original text shortcut | `Alt+O` | Toggles between the reworded and the original card. |
@@ -54,7 +55,8 @@ More options are in the add-on's JSON config (Add-ons → Cloze Rephraser → Co
 
 ## When wordings are generated and which one you see
 
-- **Base card.** The note is the base and stays as it is. The model is always given the base text to rewrite. Earlier alternates are only listed in the prompt as wording to avoid.
+- **Base card.** The note is the base and stays as it is. The model is always given the base text to rewrite. Every alternate already stored for the note is listed in the prompt as wording to avoid, and a result that reads the same as a stored one (ignoring case, spacing and punctuation) is rejected and retried rather than stored twice.
+- **First showing.** A card that has never been reviewed (a new card) is shown with the original text, so you learn the fact from the base wording. While it is on screen its first alternate is generated, ready for the second showing. Cards you had already reviewed before installing the add-on are rephrased straight away.
 - **One card ahead.** While you look at a card, the add-on makes sure the card on screen and the next card in the queue each have an unseen alternate stored. The call runs on a background thread, so by the time you answer, the next card's wording is normally ready. Opening a deck's overview screen starts this for the first card.
 - **Filling up.** A note gets one new alternate per review until it has *Alternates stored per note* of them. While it is still filling, each review shows the newest, not yet seen alternate.
 - **Full.** Once a note has that many, no more model calls are made for it. Each review picks one of the stored alternates at random, never the one shown at the previous review (unless there is only one).

@@ -16,7 +16,7 @@ BASE = mw.pm.base
 OUT = os.path.join(BASE, "e2e_out")
 os.makedirs(OUT, exist_ok=True)
 REAL = os.path.exists(os.path.join(BASE, "real_mode"))
-PASSES = 2 if REAL else 4
+PASSES = 3 if REAL else 5
 report: dict = {"showings": [], "errors": [], "passes": []}
 
 
@@ -73,7 +73,7 @@ def script():
 
     toggled = False
     for pass_no in range(1, PASSES + 1):
-        if pass_no == 3:
+        if pass_no in (3, 5):
             # Cards are finished for today; make them due again (throwaway copy).
             col.sched.schedule_cards_as_new(card_ids)
             mw.moveToState("overview")
