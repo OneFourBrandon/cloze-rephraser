@@ -1,0 +1,15 @@
+Use **Tools → Cloze Rephraser…** (or the Config button here) for the settings dialog. The OpenRouter API key is set there; it is stored outside this config and never appears in it.
+
+- `enabled`: rephrase cloze cards during review.
+- `model`: OpenRouter model ID. Default `~deepseek/deepseek-flash-latest`.
+- `max_alternates`: how many alternate wordings to store per note. One new alternate is generated per review until the note has this many; after that nothing more is generated and one of them is picked at random.
+- `prefetch_cards`: how many upcoming cards get an alternate generated ahead of time (default 1).
+- `show_original_shortcut`: key that toggles the original text for the current card. Empty disables it.
+- `show_original_link`: show a small "show original" link under rephrased cards.
+- `temperature`: sampling temperature for the model (0 to 1.5).
+- `timeout_seconds`: give up on a model call after this long.
+- `max_attempts`: model calls per rewrite when the output fails validation.
+- `min_words`: skip fields with fewer words than this around the deletions.
+- `max_chars`: skip fields longer than this.
+- `reasoning_effort`: sent to OpenRouter as `reasoning.effort`. Empty omits it.
+- `api_base`: OpenRouter API base URL.

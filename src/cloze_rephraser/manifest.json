@@ -1,0 +1,7 @@
+{
+  "name": "Cloze Rephraser",
+  "package": "cloze_rephraser",
+  "min_point_version": 250200,
+  "human_version": "1.0.0",
+  "conflicts": []
+}

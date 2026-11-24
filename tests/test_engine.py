@@ -1,0 +1,251 @@
+import json
+import os
+import random
+import tempfile
+import threading
+import unittest
+
+from cloze_rephraser import cloze
+from cloze_rephraser.cache import Alternate, Cache, choose, needs_more
+from cloze_rephraser.engine import Engine, generate
+from cloze_rephraser.openrouter import ApiError, OpenRouterClient
+from cloze_rephraser.secrets import SecretStore, mask
+
+SRC = "{{c1::Insulin::hormone}} is secreted by the {{c2::beta cells}} of the pancreas."
+GOOD = "In the pancreas, the [[2:beta cells]] release [[1:Insulin]]."
+GOOD2 = "Release of [[1:Insulin]] is the job of the pancreatic [[2:beta cells]]."
+
+
+def scripted(*outputs):
+    calls = []
+
+    def chat(messages, max_tokens):
+        calls.append(messages)
+        out = outputs[min(len(calls), len(outputs)) - 1]
+        if isinstance(out, Exception):
+            raise out
+        return out
+
+    chat.calls = calls
+    return chat
+
+
+class GenerateTests(unittest.TestCase):
+    def test_ok(self):
+        chat = scripted(GOOD)
+        r = generate(SRC, chat)
+        self.assertTrue(r.ok)
+        self.assertEqual(r.attempts, 1)
+        self.assertEqual(cloze.cloze_signature(r.text), cloze.cloze_signature(SRC))
+        self.assertIn("[[1:Insulin]]", chat.calls[0][-1]["content"])
+
+    def test_retry_after_invalid_output(self):
+        chat = scripted("The pancreas releases [[1:Insulin]].", GOOD)
+        r = generate(SRC, chat)
+        self.assertTrue(r.ok)
+        self.assertEqual(r.attempts, 2)
+        self.assertIn("missing", chat.calls[1][-1]["content"])
+
+    def test_gives_up(self):
+        r = generate(SRC, scripted("nonsense"), max_attempts=2)
+        self.assertFalse(r.ok)
+        self.assertEqual((r.kind, r.attempts), ("invalid", 2))
+
+    def test_api_error_is_not_retried(self):
+        chat = scripted(ApiError("timeout", "slow"))
+        r = generate(SRC, chat)
+        self.assertEqual((r.kind, r.api_kind, len(chat.calls)), ("api", "timeout", 1))
+
+    def test_unsupported_makes_no_call(self):
+        chat = scripted(GOOD)
+        r = generate("{{c1::chien}}: dog", chat)
+        self.assertEqual((r.kind, len(chat.calls)), ("unsupported", 0))
+
+    def test_avoids_earlier_alternates(self):
+        earlier = cloze.restore(cloze.build_template(SRC), GOOD)
+        chat = scripted(GOOD, GOOD2)
+        r = generate(SRC, chat, avoid=[earlier])
+        self.assertTrue(r.ok)
+        self.assertNotEqual(r.text, earlier)
+        self.assertIn("already seen", chat.calls[0][-1]["content"])
+        # The model is always given the base text, never an alternate, to rewrite.
+        self.assertTrue(chat.calls[0][-1]["content"].startswith("[[1:Insulin]] is secreted"))
+
+
+class EngineTests(unittest.TestCase):
+    def run_jobs(self, engine, jobs):
+        done = threading.Event()
+        results = {}
+
+        def on_done(key, result):
+            results[key] = result
+            if len(results) == len(jobs):
+                done.set()
+
+        for key, chat in jobs:
+            self.assertTrue(engine.submit(key, SRC, chat, on_done))
+        self.assertTrue(done.wait(5))
+        return results
+
+    def test_success_and_dedupe(self):
+        engine = Engine(lambda fn: fn())
+        gate = threading.Event()
+
+        def slow(messages, max_tokens):
+            gate.wait(5)
+            return GOOD
+
+        done = threading.Event()
+        out = {}
+        self.assertTrue(engine.submit("k", SRC, slow, lambda k, r: (out.update(r=r), done.set())))
+        self.assertFalse(engine.submit("k", SRC, slow, lambda k, r: None))  # already in flight
+        gate.set()
+        self.assertTrue(done.wait(5))
+        self.assertTrue(out["r"].ok)
+        engine.shutdown()
+
+    def test_failure_backs_off_and_auth_pauses_everything(self):
+        engine = Engine(lambda fn: fn())
+        results = self.run_jobs(engine, [("a", scripted(ApiError("auth", "bad key")))])
+        self.assertEqual(results["a"].kind, "api")
+        self.assertFalse(engine.can_submit("a"))
+        self.assertFalse(engine.can_submit("other"))  # paused after an auth error
+        engine.reset()
+        self.assertTrue(engine.can_submit("a"))
+        engine.shutdown()
+
+    def test_worker_survives_exceptions(self):
+        engine = Engine(lambda fn: fn(), workers=1)
+
+        def boom(messages, max_tokens):
+            raise RuntimeError("x")
+
+        results = self.run_jobs(engine, [("a", boom)])
+        self.assertEqual(results["a"].kind, "error")
+        results = self.run_jobs(engine, [("b", scripted(GOOD))])
+        self.assertTrue(results["b"].ok)
+        engine.shutdown()
+
+
+class CacheTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.cache = Cache(os.path.join(self.dir.name, "c.sqlite3"))
+
+    def tearDown(self):
+        self.cache.close()
+        self.dir.cleanup()
+
+    def test_fill_to_cap_then_stop(self):
+        for i in range(5):
+            self.cache.add(1, 0, "h", f"alt {i}", max_alternates=3)
+        alts = self.cache.alternates(1, 0, "h")
+        self.assertEqual([a.text for a in alts], ["alt 0", "alt 1", "alt 2"])
+        self.assertFalse(needs_more(alts, 3))
+
+    def test_no_duplicates(self):
+        self.assertTrue(self.cache.add(1, 0, "h", "same", 5))
+        self.assertFalse(self.cache.add(1, 0, "h", "same", 5))
+        self.assertEqual(self.cache.count(), 1)
+
+    def test_edited_note_drops_old_alternates(self):
+        self.cache.add(1, 0, "old", "alt", 5)
+        self.assertEqual(self.cache.alternates(1, 0, "new"), [])
+        self.cache.add(1, 0, "new", "alt2", 5)
+        self.assertEqual(self.cache.count(), 1)
+
+    def test_review_cycle(self):
+        # One unseen alternate is kept in hand; a new one is wanted only
+        # after it has been reviewed, until the cap is reached.
+        self.assertTrue(needs_more(self.cache.alternates(1, 0, "h"), 2))
+        self.cache.add(1, 0, "h", "A", 2)
+        alts = self.cache.alternates(1, 0, "h")
+        self.assertFalse(needs_more(alts, 2))
+        self.assertEqual(choose(alts).text, "A")
+        self.cache.mark_shown(1, 0, "h", "A")
+        alts = self.cache.alternates(1, 0, "h")
+        self.assertTrue(needs_more(alts, 2))
+        self.assertEqual(choose(alts).text, "A")  # nothing new yet: repeat rather than the base
+        self.cache.add(1, 0, "h", "B", 2)
+        self.assertEqual(choose(self.cache.alternates(1, 0, "h")).text, "B")  # unseen first
+        self.cache.mark_shown(1, 0, "h", "B")
+        alts = self.cache.alternates(1, 0, "h")
+        self.assertFalse(needs_more(alts, 2))  # full: no more generation
+        self.assertEqual(choose(alts).text, "A")  # random, but never the one just shown
+
+    def test_random_choice_covers_the_list(self):
+        alts = [Alternate("A", 1, False), Alternate("B", 2, True), Alternate("C", 1, False)]
+        rng = random.Random(1)
+        picks = {choose(alts, rng).text for _ in range(50)}
+        self.assertEqual(picks, {"A", "C"})
+        self.assertIsNone(choose([]))
+        self.assertEqual(choose([Alternate("A", 3, True)]).text, "A")
+
+
+class ClientTests(unittest.TestCase):
+    def client(self, responses):
+        self.requests = []
+
+        def transport(method, url, headers, body, timeout):
+            self.requests.append((method, url, headers, json.loads(body) if body else None))
+            return responses[min(len(self.requests), len(responses)) - 1]
+
+        return OpenRouterClient("sk-test", transport=transport, retry_wait=0)
+
+    @staticmethod
+    def ok(content):
+        return (200, json.dumps({"choices": [{"message": {"content": content}}]}), {})
+
+    def test_request_shape(self):
+        c = self.client([self.ok("hi")])
+        self.assertEqual(c.chat("~deepseek/deepseek-flash-latest", [{"role": "user", "content": "x"}]), "hi")
+        method, url, headers, body = self.requests[0]
+        self.assertEqual((method, url), ("POST", "https://openrouter.ai/api/v1/chat/completions"))
+        self.assertEqual(headers["Authorization"], "Bearer sk-test")
+        self.assertEqual(body["model"], "~deepseek/deepseek-flash-latest")
+        self.assertEqual(body["reasoning"], {"effort": "none", "exclude": True})
+        self.assertFalse(body["stream"])
+
+    def test_errors(self):
+        for status, kind in ((401, "auth"), (402, "credits"), (404, "model"), (400, "bad_request")):
+            c = self.client([(status, json.dumps({"error": {"message": "nope"}}), {})])
+            with self.assertRaises(ApiError) as cm:
+                c.chat("m", [])
+            self.assertEqual(cm.exception.kind, kind)
+            self.assertEqual(len(self.requests), 1)
+
+    def test_retry_once_on_429_and_5xx(self):
+        c = self.client([(429, "{}", {}), self.ok("fine")])
+        self.assertEqual(c.chat("m", []), "fine")
+        c = self.client([(503, "{}", {})])
+        with self.assertRaises(ApiError):
+            c.chat("m", [])
+        self.assertEqual(len(self.requests), 2)
+
+    def test_empty_and_embedded_error(self):
+        with self.assertRaises(ApiError) as cm:
+            self.client([self.ok("  ")]).chat("m", [])
+        self.assertEqual(cm.exception.kind, "empty")
+        with self.assertRaises(ApiError) as cm:
+            self.client([(200, json.dumps({"error": {"code": 402, "message": "x"}}), {})]).chat("m", [])
+        self.assertEqual(cm.exception.kind, "credits")
+
+
+class SecretTests(unittest.TestCase):
+    def test_file_store_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = SecretStore(d, use_keyring=False)
+            self.assertIsNone(store.get())
+            store.set("  sk-or-v1-abcd1234\n")
+            self.assertEqual(SecretStore(d, use_keyring=False).get(), "sk-or-v1-abcd1234")
+            store.remove()
+            self.assertFalse(os.path.exists(os.path.join(d, "secret.json")))
+            self.assertIsNone(SecretStore(d, use_keyring=False).get())
+
+    def test_mask(self):
+        self.assertEqual(mask("sk-or-v1-abcd1234"), "sk-or-…1234")
+        self.assertEqual(mask(""), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

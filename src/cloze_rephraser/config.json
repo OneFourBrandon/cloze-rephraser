@@ -1,0 +1,15 @@
+{
+  "enabled": true,
+  "model": "~deepseek/deepseek-flash-latest",
+  "max_alternates": 5,
+  "prefetch_cards": 1,
+  "show_original_shortcut": "Alt+O",
+  "show_original_link": true,
+  "temperature": 0.7,
+  "timeout_seconds": 20,
+  "max_attempts": 2,
+  "min_words": 3,
+  "max_chars": 3000,
+  "reasoning_effort": "none",
+  "api_base": "https://openrouter.ai/api/v1"
+}

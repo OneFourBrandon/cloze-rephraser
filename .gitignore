@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+src/cloze_rephraser/user_files/*
+!src/cloze_rephraser/user_files/README.txt
+src/cloze_rephraser/meta.json
+dist/
+e2e_run/
