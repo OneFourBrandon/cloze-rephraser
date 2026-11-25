@@ -6,6 +6,7 @@ Use **Tools → Cloze Rephraser…** (or the Config button here) for the setting
 - `max_alternates`: how many alternate wordings to store per note. One new alternate is generated per review until the note has this many; after that nothing more is generated and one of them is picked at random.
 - `prefetch_cards`: how many upcoming cards get an alternate generated ahead of time (default 1).
 - `show_original_shortcut`: key that toggles the original text for the current card. Empty disables it.
+- `show_original_button`: show a "Base card" button at the bottom left of the review screen, next to Edit, on rephrased cards.
 - `show_original_link`: show a small "show original" link under rephrased cards.
 - `temperature`: sampling temperature for the model (0 to 1.5).
 - `timeout_seconds`: give up on a model call after this long.

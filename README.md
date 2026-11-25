@@ -48,6 +48,7 @@ In the dialog:
 | Alternates stored per note | 5 | How many different wordings to keep per note. See the policy below. |
 | Cards prepared ahead | 1 | How many upcoming cards get a wording generated before you reach them. |
 | Show original text shortcut | `Alt+O` | Toggles between the reworded and the original card. |
+| Show a "Base card" button | on | A button at the bottom left of the review screen, next to Edit. It appears on rephrased cards and switches between the rephrased and the original card. |
 | Show a small "show original" link | on | The same toggle as a faint link under the card. |
 | Delete stored alternates | | Empties the store; wordings are generated afresh. |
 

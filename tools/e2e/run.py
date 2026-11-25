@@ -129,6 +129,12 @@ def main() -> int:
         check(MARK not in t["toggled_text"] and "show rephrased" in t["toggled_text"], "shortcut action shows the original text")
         check(t["toggled_shown"] == "original (toggled)", "add-on reports original shown")
         check(MARK in t["untoggled_text"], "clicking the on-card link switches back to the rephrased text")
+        check(t["button"] == "visible|Base card|left", f"'Base card' button at the bottom left, next to Edit ({t['button']})")
+        check(MARK not in t["button_text"] and t["button_toggled"] == "visible|Rephrased|left",
+              f"clicking it shows the base card and relabels the button ({t['button_toggled']})")
+        check(MARK in t["button_back_text"], "clicking it again shows the rephrased card")
+    check(all(s["button"].startswith("hidden") for s in shows if s["shown"].startswith("original")),
+          "button hidden on cards that are not rephrased")
 
     print("Fallbacks")
     for word, why in (("FAILTOKEN", "invalid model output"), ("FAILHTTP", "HTTP 500"), ("SLOWCALL", "timeout"),

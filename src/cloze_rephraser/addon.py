@@ -41,6 +41,28 @@ LINK_HTML = (
     "{label}</a></div>"
 )
 
+# Run in the reviewer's bottom bar: puts a button after Anki's "Edit" (bottom
+# left) and keeps its label in step with what the card shows.
+BUTTON_JS = """
+(function (state) {
+  var btn = document.getElementById("cloze-rephraser-btn");
+  if (!btn) {
+    var cell = document.querySelector("#innertable td.stat");
+    if (!cell) return;
+    btn = document.createElement("button");
+    btn.id = "cloze-rephraser-btn";
+    btn.type = "button";
+    btn.style.marginLeft = "4px";
+    btn.style.whiteSpace = "nowrap";
+    btn.addEventListener("click", function () { pycmd("%s"); });
+    cell.appendChild(btn);
+  }
+  btn.style.display = state.visible ? "" : "none";
+  btn.textContent = state.label;
+  btn.title = state.title;
+})(%s);
+"""
+
 # name -> (type, min, max); defaults come from config.json
 _NUMERIC = {
     "max_alternates": (int, 1, 50),
@@ -255,7 +277,35 @@ class Rephraser:
 
     # -- review events ---------------------------------------------------------------------
     def on_show_question(self, card: Any) -> None:
+        self.update_button()
         self.prefetch()
+
+    def on_show_answer(self, card: Any) -> None:
+        self.update_button()
+
+    def button_state(self) -> dict[str, Any]:
+        """The bottom-bar button: offered only while the card on screen is rephrased."""
+        shown = self.last_render.get("shown")
+        reviewer = mw.reviewer
+        current = reviewer is not None and reviewer.card is not None and self.last_render.get("card") == reviewer.card.id
+        visible = bool(self.config["show_original_button"]) and current and shown in ("new", "repeat", "original (toggled)")
+        base = shown == "original (toggled)"
+        key = self.config["show_original_shortcut"]
+        return {
+            "visible": visible,
+            "label": "Rephrased" if base else "Base card",
+            "title": ("Back to the rephrased wording" if base else "Show the note's own wording")
+            + (f" (shortcut: {key})" if key else ""),
+        }
+
+    def update_button(self) -> None:
+        try:
+            reviewer = mw.reviewer
+            if mw.state != "review" or reviewer is None:
+                return
+            reviewer.bottom.web.eval(BUTTON_JS % (TOGGLE_MESSAGE, json.dumps(self.button_state())))
+        except Exception:
+            self.errors += 1
 
     def on_answer(self, reviewer: Any, card: Any, ease: int) -> None:
         try:
@@ -453,6 +503,7 @@ def register(module: str) -> None:
     gui_hooks.profile_did_open.append(r.open)
     gui_hooks.profile_will_close.append(r.close)
     gui_hooks.reviewer_did_show_question.append(r.on_show_question)
+    gui_hooks.reviewer_did_show_answer.append(r.on_show_answer)
     gui_hooks.reviewer_did_answer_card.append(r.on_answer)
     gui_hooks.state_did_change.append(r.on_state_change)
     gui_hooks.state_shortcuts_will_change.append(r.on_state_shortcuts)

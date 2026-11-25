@@ -107,6 +107,10 @@ class SettingsDialog(QDialog):
         self.shortcut = QKeySequenceEdit(QKeySequence(cfg["show_original_shortcut"]))
         form.addRow("Show original text shortcut", self.shortcut)
 
+        self.button = QCheckBox('Show a "Base card" button at the bottom left of the review screen')
+        self.button.setChecked(cfg["show_original_button"])
+        form.addRow("", self.button)
+
         self.link = QCheckBox('Show a small "show original" link under rephrased cards')
         self.link.setChecked(cfg["show_original_link"])
         form.addRow("", self.link)
@@ -173,6 +177,7 @@ class SettingsDialog(QDialog):
             max_alternates=self.max_alternates.value(),
             prefetch_cards=self.prefetch.value(),
             show_original_shortcut=self.shortcut.keySequence().toString(),
+            show_original_button=self.button.isChecked(),
             show_original_link=self.link.isChecked(),
         )
         self.r.save_config(config)

@@ -5,6 +5,7 @@
   "max_alternates": 5,
   "prefetch_cards": 1,
   "show_original_shortcut": "Alt+O",
+  "show_original_button": true,
   "show_original_link": true,
   "temperature": 0.7,
   "timeout_seconds": 20,

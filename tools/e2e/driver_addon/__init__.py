@@ -56,6 +56,15 @@ def shot(name):
     mw.grab().save(os.path.join(OUT, name))
 
 
+BTN = """(function () {
+  var b = document.getElementById('cloze-rephraser-btn');
+  if (!b) return 'missing';
+  var edit = document.querySelector('#innertable td.stat button');
+  return (b.style.display === 'none' ? 'hidden' : 'visible') + '|' + b.textContent + '|' +
+    (b.parentElement === edit.parentElement && b.getBoundingClientRect().left < window.innerWidth / 3 ? 'left' : 'elsewhere');
+})()"""
+
+
 def script():
     yield 1500
     r = rephraser()
@@ -101,6 +110,7 @@ def script():
                 "shown": dict(r.last_render).get("shown"),
             }
             entry["q_text"], entry["q_html"] = yield from qa(reviewer)
+            entry["button"] = yield from eval_js(reviewer.bottom.web, BTN)
             first_rephrased = not toggled and entry["shown"] in ("new", "repeat")
             if first_rephrased:
                 shot("1_question_rephrased.png")
@@ -113,6 +123,15 @@ def script():
                 yield from eval_js(reviewer.web, "document.querySelector('.cloze-rephraser-link a').click(); 1")
                 yield 400
                 entry["untoggled_text"], _ = yield from qa(reviewer)
+                # Third and fourth go through the bottom-bar button.
+                yield from eval_js(reviewer.bottom.web, "document.getElementById('cloze-rephraser-btn').click(); 1")
+                yield 400
+                entry["button_text"], _ = yield from qa(reviewer)
+                entry["button_toggled"] = yield from eval_js(reviewer.bottom.web, BTN)
+                shot("4_bottom_bar_button.png")
+                yield from eval_js(reviewer.bottom.web, "document.getElementById('cloze-rephraser-btn').click(); 1")
+                yield 400
+                entry["button_back_text"], _ = yield from qa(reviewer)
                 toggled = True
             reviewer._getTypedAnswer()  # what pressing Space does
             yield 450
