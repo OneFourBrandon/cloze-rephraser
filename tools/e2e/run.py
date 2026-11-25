@@ -177,6 +177,13 @@ def main() -> int:
     check("e2e-typed" not in st.get("meta_json", "x") and "some/other-model" in st.get("meta_json", ""),
           "config written to meta.json without the API key")
 
+    print("Deleted notes")
+    pr = report.get("prune", {})
+    check(pr.get("pruned", 0) >= 1 and pr.get("victim_rows") == 0,
+          f"launch check deleted the alternates of a deleted note ({pr.get('pruned')} rows)")
+    check(pr.get("after") == pr.get("before", 0) - pr.get("pruned", 0) and pr.get("after", 0) > 0,
+          f"alternates of existing notes kept ({pr.get('after')} rows)")
+
     print(f"\n{len(failures)} failure(s). Report and screenshots: {os.path.join(BASE, 'e2e_out')}")
     return 1 if failures else 0
 

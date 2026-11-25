@@ -173,6 +173,47 @@ class CacheTests(unittest.TestCase):
         self.cache.add(1, 0, "new", "alt2", 5)
         self.assertEqual(self.cache.count(), 1)
 
+    def test_launch_check_deletes_alternates_of_deleted_notes(self):
+        self.cache.owner = "me"
+        self.cache.add(1, 0, "h", "kept", 5)
+        self.cache.add(2, 0, "h", "gone a", 5)
+        self.cache.add(2, 1, "h", "gone b", 5)
+        self.assertEqual(self.cache.prune(lambda nids: [n for n in nids if n == 1]), 2)
+        self.assertEqual(self.cache.alternates(1, 0, "h")[0].text, "kept")
+        self.assertEqual(self.cache.count(), 1)
+
+    def test_launch_check_leaves_other_profiles_alone(self):
+        self.cache.owner = "other"
+        self.cache.add(7, 0, "h", "theirs", 5)
+        self.cache._db.execute(
+            "INSERT INTO alternates (nid, ord, src_hash, text, created) VALUES (8, 0, 'h', 'old store', 0)"
+        )
+        self.cache.owner = "me"
+        # Neither note is in my collection: one is another profile's, one predates owners.
+        self.assertEqual(self.cache.prune(lambda nids: []), 0)
+        self.assertEqual(self.cache.count(), 2)
+        # The old row's note turns up in my collection: it becomes mine, and goes when the note does.
+        self.assertEqual(self.cache.prune(lambda nids: [8]), 0)
+        self.assertEqual(self.cache.prune(lambda nids: []), 1)
+        self.assertEqual(self.cache.count(), 1)
+
+    def test_old_store_is_upgraded(self):
+        path = os.path.join(self.dir.name, "old.sqlite3")
+        import sqlite3
+        db = sqlite3.connect(path)
+        db.execute(
+            "CREATE TABLE alternates (id INTEGER PRIMARY KEY AUTOINCREMENT, nid INTEGER NOT NULL,"
+            " ord INTEGER NOT NULL, src_hash TEXT NOT NULL, text TEXT NOT NULL,"
+            " shown INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)"
+        )
+        db.execute("INSERT INTO alternates (nid, ord, src_hash, text, created) VALUES (1, 0, 'h', 'A', 0)")
+        db.commit()
+        db.close()
+        cache = Cache(path, owner="me")
+        self.assertEqual(cache.alternates(1, 0, "h")[0].text, "A")
+        self.assertTrue(cache.add(1, 0, "h", "B", 5))
+        cache.close()
+
     def test_review_cycle(self):
         # One unseen alternate is kept in hand; a new one is wanted only
         # after it has been reviewed, until the cap is reached.

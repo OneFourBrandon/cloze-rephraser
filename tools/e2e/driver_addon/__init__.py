@@ -175,6 +175,18 @@ def script():
             "meta_json": open(os.path.join(os.path.dirname(sys.modules["cloze_rephraser"].__file__), "meta.json"), encoding="utf-8").read(),
         }
 
+    # Launch check: delete a note that has alternates, then reopen the add-on
+    # the way a profile open does.
+    yield from wait_until(idle, 30)
+    victim = next(int(n) for n, alts in report["alternates"].items() if alts)
+    before = r.cache.count()
+    mw.moveToState("deckBrowser")
+    col.remove_notes([victim])
+    r.close()
+    r.open()
+    victim_rows = r.cache._db.execute("SELECT COUNT(*) FROM alternates WHERE nid=?", (victim,)).fetchone()[0]
+    report["prune"] = {"before": before, "after": r.cache.count(), "pruned": r.pruned, "victim_rows": victim_rows}
+
 
 def finish():
     with open(os.path.join(OUT, "report.json"), "w", encoding="utf-8") as f:

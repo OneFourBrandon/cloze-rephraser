@@ -131,16 +131,36 @@ class Rephraser:
         # For the settings dialog and tests: what the last render did.
         self.last_render: dict[str, Any] = {}
         self.errors = 0
+        self.pruned = 0  # alternates deleted by the launch check
 
     # -- lifecycle -----------------------------------------------------------------
     def open(self) -> None:
         if self.cache is None:
             try:
-                self.cache = Cache(os.path.join(USER_FILES, "cache.sqlite3"))
+                self.cache = Cache(os.path.join(USER_FILES, "cache.sqlite3"), owner=mw.pm.name or "")
             except Exception:
                 self.cache = None
+        self.pruned = self.prune_deleted_notes()
         if self.engine is None:
             self.engine = Engine(lambda fn: mw.taskman.run_on_main(fn))
+
+    def prune_deleted_notes(self) -> int:
+        """Launch check: drop the alternates of notes that no longer exist."""
+        if self.cache is None or mw.col is None:
+            return 0
+
+        def existing(nids: list[int]) -> list[int]:
+            found: list[int] = []
+            for i in range(0, len(nids), 500):
+                chunk = ",".join(str(int(n)) for n in nids[i : i + 500])
+                found += mw.col.db.list(f"select id from notes where id in ({chunk})")
+            return found
+
+        try:
+            return self.cache.prune(existing)
+        except Exception:
+            self.errors += 1
+            return 0
 
     def close(self) -> None:
         if self.engine is not None:

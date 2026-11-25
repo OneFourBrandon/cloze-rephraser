@@ -63,6 +63,7 @@ More options are in the add-on's JSON config (Add-ons → Cloze Rephraser → Co
 - **Full.** Once a note has that many, no more model calls are made for it. Each review picks one of the stored alternates at random, never the one shown at the previous review (unless there is only one).
 - **Not ready in time.** If no unseen alternate is ready when the card comes up, you get a stored one you have seen before, and if there is none yet, the original card. The card on screen is never swapped mid-review, so front and back always match.
 - **Edited notes.** Alternates are tied to the exact field text. Edit the note and its alternates are discarded and regenerated from the new text.
+- **Deleted notes.** Each time a profile opens, the stored alternates are checked against the collection, and those of notes that no longer exist are deleted. This also catches notes deleted on another device and removed here by sync.
 - **Siblings.** Alternates belong to the note, so the cards of one note (c1, c2, …) share them.
 
 Alternates are kept in `user_files/cache.sqlite3` and survive restarts. Cost is at most *Alternates stored per note* successful calls per note, ever.

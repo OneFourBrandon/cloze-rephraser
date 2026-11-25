@@ -47,7 +47,11 @@ def needs_more(alternates: list[Alternate], max_alternates: int) -> bool:
 
 
 class Cache:
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, owner: str = "") -> None:
+        # ``owner`` names the Anki profile whose notes the rows belong to.
+        # The file is shared by all profiles, and the launch check must only
+        # delete rows of the profile whose collection it looked at.
+        self.owner = owner
         self._db = sqlite3.connect(path)
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS alternates ("
@@ -57,7 +61,34 @@ class Cache:
             " last INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)"
         )
         self._db.execute("CREATE INDEX IF NOT EXISTS alternates_note ON alternates (nid, ord)")
+        columns = [row[1] for row in self._db.execute("PRAGMA table_info(alternates)")]
+        if "owner" not in columns:  # stores made before the launch check
+            self._db.execute("ALTER TABLE alternates ADD COLUMN owner TEXT")
         self._db.commit()
+
+    def prune(self, existing_notes) -> int:
+        """Delete the alternates of notes that are gone. Returns rows deleted.
+
+        ``existing_notes(nids)`` returns which of the given note ids are in
+        the open collection. Rows of notes found there are marked as this
+        profile's; rows of this profile whose note is missing are deleted.
+        Rows that belong to another profile, or to none yet, are left alone.
+        """
+        nids = [row[0] for row in self._db.execute("SELECT DISTINCT nid FROM alternates")]
+        present = set(existing_notes(nids)) if nids else set()
+        deleted = 0
+        for nid in nids:
+            if nid in present:
+                self._db.execute(
+                    "UPDATE alternates SET owner=? WHERE nid=? AND owner IS NOT ?",
+                    (self.owner, nid, self.owner),
+                )
+            else:
+                deleted += self._db.execute(
+                    "DELETE FROM alternates WHERE nid=? AND owner=?", (nid, self.owner)
+                ).rowcount
+        self._db.commit()
+        return deleted
 
     def alternates(self, nid: int, ord: int, src_hash: str) -> list[Alternate]:
         rows = self._db.execute(
@@ -77,8 +108,8 @@ class Cache:
         added = len(existing) < max_alternates and all(a.text != text for a in existing)
         if added:
             self._db.execute(
-                "INSERT INTO alternates (nid, ord, src_hash, text, created) VALUES (?, ?, ?, ?, ?)",
-                (nid, ord, src_hash, text, int(time.time())),
+                "INSERT INTO alternates (nid, ord, src_hash, text, created, owner) VALUES (?, ?, ?, ?, ?, ?)",
+                (nid, ord, src_hash, text, int(time.time()), self.owner),
             )
         self._db.commit()
         return added
