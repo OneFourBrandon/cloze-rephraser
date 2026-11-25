@@ -222,6 +222,8 @@ class CacheTests(unittest.TestCase):
         alts = self.cache.alternates(1, 0, "h")
         self.assertFalse(needs_more(alts, 2))
         self.assertEqual(choose(alts).text, "A")
+        # While A is on screen its successor is already wanted.
+        self.assertTrue(needs_more(alts, 2, on_screen="A"))
         self.cache.mark_shown(1, 0, "h", "A")
         alts = self.cache.alternates(1, 0, "h")
         self.assertTrue(needs_more(alts, 2))

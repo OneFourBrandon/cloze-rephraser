@@ -38,12 +38,16 @@ def choose(alternates: list[Alternate], rng: random.Random | None = None) -> Alt
     return (rng or random).choice(pool)
 
 
-def needs_more(alternates: list[Alternate], max_alternates: int) -> bool:
+def needs_more(alternates: list[Alternate], max_alternates: int, on_screen: str | None = None) -> bool:
     """Generate another one? Only while below the cap, and only to keep one
-    unseen alternate in hand for the next review."""
+    unseen alternate in hand for the next review.
+
+    ``on_screen`` is the alternate being displayed right now. It is used up
+    even though its review is not answered yet, so its successor is made
+    while the card is still on screen rather than at the next showing."""
     if len(alternates) >= max_alternates:
         return False
-    return not any(a.shown == 0 for a in alternates)
+    return not any(a.shown == 0 and a.text != on_screen for a in alternates)
 
 
 class Cache:

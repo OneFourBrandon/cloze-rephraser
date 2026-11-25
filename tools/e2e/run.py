@@ -112,6 +112,22 @@ def main() -> int:
         check('class="cloze"' in s["q_html"] and f'data-ordinal="{s["ord"] + 1}"' in s["q_html"], f"{label}: same cloze number active")
         check("show original" in s["q_text"], f"{label}: 'show original' link present")
 
+    print("Third showing (pass 3)")
+    ver = lambda s: s["q_text"].split(MARK)[1][:1] if MARK in s["q_text"] else "-"
+    # Alternates belong to the note, so "previous" is per note: sibling cards share them.
+    last_for_note: dict = {}
+    fresh = []
+    for s in by_pass[2] + by_pass[3]:
+        if any(w in s["base"] for w in supported):
+            if s["pass"] == 3:
+                fresh.append(ver(s) in ("1", "2") and ver(s) != last_for_note.get(s["note"]))
+            last_for_note[s["note"]] = ver(s)
+    check(len(fresh) == 6 and all(fresh),
+          f"no note shows the wording of its previous review again ({len(fresh)} cards)")
+    single = [s for s in by_pass[3] if s["notetype"] in ("Cloze+", "Cloze-MileDown")]
+    check(len(single) == 2 and all(s["shown"] == "new" and ver(s) == "2" for s in single),
+          "a note's third showing has a second, new wording ready")
+
     print("MathJax and HTML")
     math = [s for s in by_pass[2] if "derivative" in s["base"]][0]
     check("<b>power rule</b>" in math["q_html"], "bold tag kept")

@@ -335,6 +335,11 @@ class Rephraser:
                 return
             for ord_, (src_hash, text, _new) in pin.fields.items():
                 self.cache.mark_shown(card.nid, ord_, src_hash, text)
+            # The wording just reviewed is used up: have the next one made now,
+            # not when the card comes round again.
+            chat = self._chat_fn() if self.enabled and self.engine is not None else None
+            if chat is not None:
+                self._ensure_rewrite(card.nid, card.ord, chat)
         except Exception:
             self.errors += 1
 
@@ -417,28 +422,32 @@ class Rephraser:
                 if nid in seen:
                     continue
                 seen.add(nid)
-                self._ensure_rewrite(entry.card, chat)
+                self._ensure_rewrite(nid, entry.card.template_idx, chat)
         except Exception:
             self.errors += 1
 
-    def _ensure_rewrite(self, backend_card: Any, chat: Any) -> None:
+    def _ensure_rewrite(self, nid: int, template_idx: int, chat: Any) -> None:
         try:
-            note = mw.col.get_note(backend_card.note_id)
+            note = mw.col.get_note(nid)
             notetype = note.note_type()
         except Exception:
             return
         if notetype["type"] != MODEL_CLOZE:
             tmpls = notetype["tmpls"]
-            idx = backend_card.template_idx
+            idx = template_idx
             if idx >= len(tmpls) or "cloze:" not in tmpls[idx]["qfmt"]:
                 return
         cfg = self.config
+        # What the card on screen displays, if it is a card of this note.
+        current = mw.reviewer.card if mw.state == "review" and mw.reviewer is not None else None
+        pin = self.pins.get(current.id) if current is not None and current.nid == note.id else None
         for ord_, text, src_hash in self._cloze_fields(note):
             key = (note.id, ord_, src_hash)
             if key in self._ineligible:
                 continue
             alternates = self.cache.alternates(note.id, ord_, src_hash)  # type: ignore[union-attr]
-            if not needs_more(alternates, int(cfg["max_alternates"])):
+            on_screen = pin.fields[ord_][1] if pin is not None and ord_ in pin.fields else None
+            if not needs_more(alternates, int(cfg["max_alternates"]), on_screen):
                 continue
             self.engine.submit(  # type: ignore[union-attr]
                 key,
