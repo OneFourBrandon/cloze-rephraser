@@ -46,6 +46,7 @@ def generate(
     chat: ChatFn,
     *,
     avoid: list[str] | None = None,
+    check: ChatFn | None = None,
     max_attempts: int = 2,
     min_words: int = 3,
     max_chars: int = 3000,
@@ -75,6 +76,20 @@ def generate(
             reason = "same as a wording that is already stored"
             messages = prompt.retry_messages(base, output, reason)
             continue
+        if check is not None:
+            # The rules above cannot see grammar or meaning; ask for a second opinion.
+            try:
+                reply = check(
+                    prompt.check_messages(cloze.prompt_plain(field_text), cloze.prompt_plain(rewritten)),
+                    prompt.CHECK_MAX_TOKENS,
+                )
+            except ApiError as e:
+                return Result(None, "api", e.message, attempts, e.kind)
+            objection = prompt.check_verdict(reply)
+            if objection:
+                reason = f"it reads wrongly or changes the meaning: {objection}"
+                messages = prompt.retry_messages(base, output, reason)
+                continue
         return Result(rewritten, "ok", "", attempts)
     return Result(None, "invalid", reason, attempts)
 

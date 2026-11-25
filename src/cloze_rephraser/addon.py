@@ -400,6 +400,11 @@ class Rephraser:
                 model, messages, temperature=temperature, max_tokens=max_tokens, reasoning_effort=effort
             )
 
+        if cfg["check_rewording"]:
+            # Same model, no randomness: a yes/no on grammar and meaning.
+            chat.check = lambda messages, max_tokens: client.chat(  # type: ignore[attr-defined]
+                model, messages, temperature=0.0, max_tokens=max_tokens, reasoning_effort=effort
+            )
         return chat
 
     def prefetch(self) -> None:
@@ -457,6 +462,7 @@ class Rephraser:
                 # Always rewrite the base text; earlier alternates are only
                 # listed so the model produces something different.
                 avoid=[a.text for a in alternates] or None,
+                check=getattr(chat, "check", None),
                 max_attempts=int(cfg["max_attempts"]),
                 min_words=int(cfg["min_words"]),
                 max_chars=int(cfg["max_chars"]),

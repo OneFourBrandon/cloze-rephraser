@@ -16,7 +16,9 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-def start(log: list[dict]) -> ThreadingHTTPServer:
+def start(log: list[dict], checks: list[str] | None = None) -> ThreadingHTTPServer:
+    checks = [] if checks is None else checks
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # quiet
             pass
@@ -37,6 +39,9 @@ def start(log: list[dict]) -> ThreadingHTTPServer:
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            if body["messages"][0]["content"].startswith("You check"):
+                checks.append(body["messages"][1]["content"])
+                return self._send(200, {"choices": [{"message": {"role": "assistant", "content": "OK"}}]})
             user = body["messages"][1]["content"]
             text, _, avoid = user.partition("\n\n---\n")
             version = avoid.count("\n- ") + 1

@@ -43,7 +43,8 @@ def main() -> int:
     source = sys.argv[1] if len(sys.argv) > 1 else ""
     shutil.rmtree(BASE, ignore_errors=True)
     log: list[dict] = []
-    server = fake_openrouter.start(log)
+    checks: list[str] = []
+    server = fake_openrouter.start(log, checks)
     api_base = f"http://127.0.0.1:{server.server_address[1]}/api/v1"
     subprocess.run(
         [ANKI_PY, os.path.join(HERE, "prepare.py"), BASE, source,
@@ -159,7 +160,9 @@ def main() -> int:
         check(bool(rows) and all(MARK not in s["q_text"] + s["a_text"] and s["shown"].startswith("original") for s in rows),
               f"{why}: original card shown every time ({len(rows)} showings)")
     check(not any(e["text"].count("image-occlusion") for e in log), "image occlusion text never sent to the model")
-    check(sum(1 for e in log if "FAILTOKEN" in e["text"]) == 2, "invalid output retried once, then given up (2 calls)")
+    check(sum(1 for e in log if "FAILTOKEN" in e["text"]) == 3, "invalid output retried twice, then given up (3 calls)")
+    check(len(checks) >= 8 and all("Original:" in c and "Reworded:" in c and "[[" not in c and "{{c" not in c for c in checks),
+          f"every accepted rewording went through the grammar and meaning check ({len(checks)} check calls)")
     check(sum(1 for e in log if "FAILHTTP" in e["text"]) == 2, "HTTP 500 retried once, then given up (2 calls)")
     check(sum(1 for e in log if "SLOWCALL" in e["text"]) == 1, "timed-out call not repeated")
 

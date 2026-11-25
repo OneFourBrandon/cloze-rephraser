@@ -45,6 +45,7 @@ In the dialog:
 | OpenRouter API key | none | See above. |
 | Model ID | `~deepseek/deepseek-flash-latest` | Any OpenRouter model ID. This is the same model Anki Explainer uses by default. |
 | Show the original the first time a card is seen | on | A card you have never reviewed shows the note's own text. Rephrasing starts at its second showing. |
+| Check each rewording for grammar and meaning | on | A second call that rejects rewordings that read wrongly or change the meaning. |
 | Alternates stored per note | 5 | How many different wordings to keep per note. See the policy below. |
 | Cards prepared ahead | 1 | How many upcoming cards get a wording generated before you reach them. |
 | Show original text shortcut | `Alt+O` | Toggles between the reworded and the original card. |
@@ -52,7 +53,7 @@ In the dialog:
 | Show a small "show original" link | on | The same toggle as a faint link under the card. |
 | Delete stored alternates | | Empties the store; wordings are generated afresh. |
 
-More options are in the add-on's JSON config (Add-ons → Cloze Rephraser → Config is replaced by the dialog, so edit `meta.json` or use the defaults): `temperature` (0.7), `timeout_seconds` (20), `max_attempts` (2), `min_words` (3), `max_chars` (3000), `reasoning_effort` (`none`), `api_base`.
+More options are in the add-on's JSON config (Add-ons → Cloze Rephraser → Config is replaced by the dialog, so edit `meta.json` or use the defaults): `temperature` (0.7), `timeout_seconds` (20), `max_attempts` (3), `min_words` (3), `max_chars` (3000), `reasoning_effort` (`none`), `api_base`.
 
 ## When wordings are generated and which one you see
 
@@ -66,7 +67,7 @@ More options are in the add-on's JSON config (Add-ons → Cloze Rephraser → Co
 - **Deleted notes.** Each time a profile opens, the stored alternates are checked against the collection, and those of notes that no longer exist are deleted. This also catches notes deleted on another device and removed here by sync.
 - **Siblings.** Alternates belong to the note, so the cards of one note (c1, c2, …) share them.
 
-Alternates are kept in `user_files/cache.sqlite3` and survive restarts. Cost is at most *Alternates stored per note* successful calls per note, ever.
+Alternates are kept in `user_files/cache.sqlite3` and survive restarts. Cost is at most *Alternates stored per note* accepted rewordings per note, ever (two calls each with the check on).
 
 ## What is rephrased and what is left alone
 
@@ -81,6 +82,8 @@ Before the text goes to the model, everything that must not change is replaced b
 - the hidden answer does not appear in the surrounding sentence more often than before;
 - the length is in a sane range and the text actually changed.
 
+Those rules cannot judge grammar or meaning, so a rewording that passes them is sent to the model once more, next to the original, with the question whether it is grammatical and says the same thing. A "no" discards it and the model tries again. This doubles the number of calls; *Check each rewording for grammar and meaning* in the settings turns it off.
+
 Anki's own parser is asked for a second opinion (same cloze numbers) before the card is rendered.
 
 Left as they are:
@@ -94,7 +97,7 @@ On `{{type:cloze:…}}` cards, alternates that would change the order of deletio
 
 ## Failures
 
-If the call fails, times out, or the output fails validation (retried once), the original card is shown. Nothing is displayed and review is never blocked. A note that failed is not retried for 10 minutes. A rejected key, missing credits or an unknown model pauses all calls for 5 minutes. The settings dialog shows counts for the session and the last problem.
+If the call fails, times out, or the output fails validation or the check (three attempts in all), the original card is shown. Nothing is displayed and review is never blocked. A note that failed is not retried for 10 minutes. A rejected key, missing credits or an unknown model pauses all calls for 5 minutes. The settings dialog shows counts for the session and the last problem.
 
 ## Privacy
 

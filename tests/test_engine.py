@@ -91,6 +91,25 @@ class GenerateTests(unittest.TestCase):
         self.assertIn("already stored", r.reason)
 
 
+    def test_check_rejects_then_accepts(self):
+        check = scripted("BAD: wrong word form", "OK")
+        chat = scripted(GOOD, GOOD2)
+        r = generate(SRC, chat, check=check, max_attempts=3)
+        self.assertTrue(r.ok)
+        self.assertEqual(r.attempts, 2)
+        # The checker saw plain sentences with the answers filled in, not tokens or markup.
+        seen = check.calls[0][-1]["content"]
+        self.assertIn("Original:\nInsulin is secreted by the beta cells of the pancreas.", seen)
+        self.assertIn("Reworded:\nIn the pancreas, the beta cells release Insulin.", seen)
+        self.assertIn("wrong word form", chat.calls[1][-1]["content"])
+
+    def test_check_that_never_accepts_means_no_alternate(self):
+        r = generate(SRC, scripted(GOOD), check=scripted("BAD meaning reversed"), max_attempts=2)
+        self.assertFalse(r.ok)
+        self.assertEqual(r.kind, "invalid")
+        self.assertIn("meaning reversed", r.reason)
+
+
 class EngineTests(unittest.TestCase):
     def run_jobs(self, engine, jobs):
         done = threading.Event()

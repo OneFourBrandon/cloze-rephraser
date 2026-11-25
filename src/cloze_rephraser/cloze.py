@@ -25,7 +25,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "2"
 
 _MARKER = re.compile(r"\{\{c(\d+)::|\}\}")
 _HAS_CLOZE = re.compile(r"\{\{c\d+::")

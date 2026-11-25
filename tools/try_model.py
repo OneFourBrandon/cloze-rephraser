@@ -39,8 +39,14 @@ def main() -> int:
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--key-file")
-    parser.add_argument("--attempts", type=int, default=2)
+    parser.add_argument("--attempts", type=int, default=3)
+    parser.add_argument("--samples", help="text file with one cloze field per line, used instead of the built-in samples")
+    parser.add_argument("--no-check", action="store_true", help="skip the grammar and meaning check call")
+    parser.add_argument("--reasoning", default="none", help="reasoning effort sent to the model")
     args = parser.parse_args()
+    samples = SAMPLES
+    if args.samples:
+        samples = [line.strip() for line in open(args.samples, encoding="utf-8") if line.strip()]
     key = os.environ.get("OPENROUTER_API_KEY", "")
     if args.key_file:
         raw = open(args.key_file, encoding="utf-8").read().strip()
@@ -56,7 +62,11 @@ def main() -> int:
 
     def chat(messages, max_tokens):
         calls["n"] += 1
-        return client.chat(args.model, messages, max_tokens=max_tokens)
+        return client.chat(args.model, messages, max_tokens=max_tokens, reasoning_effort=args.reasoning)
+
+    def check(messages, max_tokens):
+        calls["n"] += 1
+        return client.chat(args.model, messages, max_tokens=max_tokens, temperature=0.0, reasoning_effort=args.reasoning)
 
     try:
         client.key_info()
@@ -66,12 +76,14 @@ def main() -> int:
     print(f"model: {args.model}\n")
     ok = bad = 0
     times = []
-    for sample in SAMPLES:
+    for sample in samples:
         print("BASE:", sample)
         alternates: list[str] = []
         for _ in range(args.rounds):
             start = time.monotonic()
-            result = generate(sample, chat, avoid=alternates, max_attempts=args.attempts)
+            result = generate(
+                sample, chat, avoid=alternates, max_attempts=args.attempts, check=None if args.no_check else check
+            )
             times.append(time.monotonic() - start)
             if result.ok:
                 ok += 1

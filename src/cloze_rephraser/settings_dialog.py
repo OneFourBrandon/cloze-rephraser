@@ -89,6 +89,10 @@ class SettingsDialog(QDialog):
         self.first_original.setChecked(cfg["original_on_first_review"])
         form.addRow("", self.first_original)
 
+        self.check = QCheckBox("Check each rewording for grammar and meaning (one extra call)")
+        self.check.setChecked(cfg["check_rewording"])
+        form.addRow("", self.check)
+
         self.max_alternates = QSpinBox()
         self.max_alternates.setRange(1, 50)
         self.max_alternates.setValue(cfg["max_alternates"])
@@ -174,6 +178,7 @@ class SettingsDialog(QDialog):
             enabled=self.enabled.isChecked(),
             model=self.model.text().strip(),
             original_on_first_review=self.first_original.isChecked(),
+            check_rewording=self.check.isChecked(),
             max_alternates=self.max_alternates.value(),
             prefetch_cards=self.prefetch.value(),
             show_original_shortcut=self.shortcut.keySequence().toString(),
