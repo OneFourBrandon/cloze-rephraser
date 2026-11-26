@@ -41,6 +41,7 @@ def main() -> int:
     parser.add_argument("--key-file")
     parser.add_argument("--attempts", type=int, default=3)
     parser.add_argument("--samples", help="text file with one cloze field per line, used instead of the built-in samples")
+    parser.add_argument("--no-math", action="store_true", help="do not let calculation cards get new numbers")
     parser.add_argument("--no-check", action="store_true", help="skip the grammar and meaning check call")
     parser.add_argument("--reasoning", default="none", help="reasoning effort sent to the model")
     args = parser.parse_args()
@@ -82,14 +83,16 @@ def main() -> int:
         for _ in range(args.rounds):
             start = time.monotonic()
             result = generate(
-                sample, chat, avoid=alternates, max_attempts=args.attempts, check=None if args.no_check else check
+                sample, chat, avoid=alternates, max_attempts=args.attempts, check=None if args.no_check else check,
+                math_check=None if args.no_math else check,
             )
             times.append(time.monotonic() - start)
             if result.ok:
                 ok += 1
                 alternates.append(result.text)
-                assert cloze.cloze_signature(result.text) == cloze.cloze_signature(sample)
-                print(f"  alt ({result.attempts} call, {times[-1]:.1f}s): {result.text}")
+                assert result.math or cloze.cloze_signature(result.text) == cloze.cloze_signature(sample)
+                kind = "NEW NUMBERS" if result.math else "alt"
+                print(f"  {kind} ({result.attempts} call, {times[-1]:.1f}s): {result.text}")
             else:
                 bad += 1
                 print(f"  REJECTED after {result.attempts} call(s) [{result.kind}]: {result.reason}")

@@ -400,11 +400,14 @@ class Rephraser:
                 model, messages, temperature=temperature, max_tokens=max_tokens, reasoning_effort=effort
             )
 
-        if cfg["check_rewording"]:
-            # Same model, no randomness: a yes/no on grammar and meaning.
-            chat.check = lambda messages, max_tokens: client.chat(  # type: ignore[attr-defined]
+        def checker(messages: list[dict[str, str]], max_tokens: int) -> str:
+            # Same model, no randomness.
+            return client.chat(
                 model, messages, temperature=0.0, max_tokens=max_tokens, reasoning_effort=effort
             )
+
+        chat.check = checker if cfg["check_rewording"] else None  # type: ignore[attr-defined]
+        chat.math_check = checker if cfg["vary_math_numbers"] else None  # type: ignore[attr-defined]
         return chat
 
     def prefetch(self) -> None:
@@ -463,6 +466,7 @@ class Rephraser:
                 # listed so the model produces something different.
                 avoid=[a.text for a in alternates] or None,
                 check=getattr(chat, "check", None),
+                math_check=getattr(chat, "math_check", None),
                 max_attempts=int(cfg["max_attempts"]),
                 min_words=int(cfg["min_words"]),
                 max_chars=int(cfg["max_chars"]),

@@ -110,6 +110,101 @@ class GenerateTests(unittest.TestCase):
         self.assertIn("meaning reversed", r.reason)
 
 
+MATH = "With n = 16 items and p = 4 processes, each gets {{c1::4}} items; process 2 starts at item {{c2::8::index}}."
+MATH_NEW = "math-problem: true\nWith n = 24 items and p = 3 processes, each gets [[1:8]] items; process 2 starts at item [[2:16]]."
+WORKING_OK = "24 / 3 = 8, 2 * 8 = 16.\n\nVERDICT: OK"
+
+
+class MathTests(unittest.TestCase):
+    def test_new_numbers_accepted_after_the_number_check(self):
+        math_check = scripted(WORKING_OK)
+        check = scripted("BAD should not be asked")
+        r = generate(MATH, scripted(MATH_NEW), check=check, math_check=math_check)
+        self.assertTrue(r.ok and r.math)
+        self.assertEqual(
+            r.text,
+            "With n = 24 items and p = 3 processes, each gets {{c1::8}} items; process 2 starts at item {{c2::16::index}}.",
+        )
+        self.assertEqual(len(check.calls), 0)  # the meaning check does not apply: the facts changed
+        seen = math_check.calls[0][-1]["content"]
+        self.assertIn("each gets 4 items", seen)
+        self.assertIn("each gets 8 items", seen)
+
+    def test_wrong_arithmetic_is_rejected_by_the_number_check(self):
+        math_check = scripted("24 / 3 = 8, not 6.\nVERDICT: BAD each gets 8, not 6")
+        r = generate(MATH, scripted(MATH_NEW), math_check=math_check, max_attempts=2)
+        self.assertFalse(r.ok)
+        self.assertIn("each gets 8, not 6", r.reason)
+
+    def test_no_verdict_counts_as_rejected(self):
+        r = generate(MATH, scripted(MATH_NEW), math_check=scripted("looks fine to me"), max_attempts=1)
+        self.assertFalse(r.ok)
+
+    def test_flag_is_ignored_when_new_numbers_are_switched_off(self):
+        r = generate(MATH, scripted(MATH_NEW), max_attempts=1)
+        self.assertFalse(r.ok)
+        self.assertIn("was edited", r.reason)
+
+    def test_without_the_flag_tokens_stay_locked(self):
+        out = "math-problem: false\nWith n = 24 items and p = 3 processes, each gets [[1:8]] items; process 2 starts at item [[2:16]]."
+        r = generate(MATH, scripted(out), math_check=scripted(WORKING_OK), max_attempts=1)
+        self.assertFalse(r.ok)
+        self.assertIn("was edited", r.reason)
+
+    def test_plain_rewording_still_works_with_the_flag_line(self):
+        out = "math-problem: false\nEach of the p = 4 processes gets [[1:4]] of the n = 16 items, so process 2 starts at item [[2:8]]."
+        check = scripted("OK")
+        r = generate(MATH, scripted(out), check=check, math_check=scripted("VERDICT: BAD not asked"))
+        self.assertTrue(r.ok)
+        self.assertFalse(r.math)
+        self.assertEqual(cloze.cloze_signature(r.text), cloze.cloze_signature(MATH))
+
+    def test_only_numbers_may_change_inside_a_token(self):
+        template = cloze.build_template(SRC)
+        with self.assertRaises(cloze.ValidationError):
+            cloze.restore(template, "In the pancreas, the [[2:alpha cells]] release [[1:Insulin]].", vary_numbers=True)
+        template = cloze.build_template(MATH)
+        with self.assertRaises(cloze.ValidationError) as cm:
+            cloze.restore(template, "With n = 24 items and p = 3 processes, each gets [[1:eight]] items; process 2 starts at item [[2:16]].", vary_numbers=True)
+        self.assertIn("only the numbers", str(cm.exception))
+
+    def test_numbers_must_stay_of_the_same_kind(self):
+        template = cloze.build_template(MATH)
+        for out, why in (
+            ("With n = 18 items and p = 4 processes, each gets [[1:4.5]] items; process 2 starts at item [[2:9]].", "decimal"),
+            ("With n = 16000 items and p = 4 processes, each gets [[1:4000]] items; process 2 starts at item [[2:8000]].", "larger"),
+            ("With n = 16 items and p = 4 processes, each gets [[1:4]] items; process 2 starts at item [[2:8]] exactly.", "no number was changed"),
+        ):
+            with self.assertRaises(cloze.ValidationError) as cm:
+                cloze.restore(template, out, vary_numbers=True)
+            self.assertIn(why, str(cm.exception))
+
+    def test_numbers_in_mathjax_and_braces_are_mapped_back(self):
+        src = r"A \(5 \times 5\) kernel on a \(100 \times 100\) image gives {{c1::\(96 \times 96\)}} and a ratio of {{c2::\frac{96}{100}}}."
+        template = cloze.build_template(src)
+        ids = {v: i + 1 for i, v in enumerate(template.visibles)}
+        out = (
+            f"A [[{ids[r'\(5 \times 5\)']}:\\(7 \\times 7\\)]] kernel on a "
+            f"[[{ids[r'\(100 \times 100\)']}:\\(120 \\times 120\\)]] image gives "
+            f"[[{ids[r'\(96 \times 96\)']}:\\(114 \\times 114\\)]] and a ratio of "
+            f"[[{ids[r'\frac{96}{100}']}:\\frac{{114}}{{120}}]]."
+        )
+        self.assertEqual(
+            cloze.restore(template, out, vary_numbers=True),
+            r"A \(7 \times 7\) kernel on a \(120 \times 120\) image gives {{c1::\(114 \times 114\)}} and a ratio of {{c2::\frac{114}{120}}}.",
+        )
+
+    def test_fact_cards_cannot_be_given_new_numbers(self):
+        template = cloze.build_template("The {{c1::French Revolution}} began with the storming of the Bastille in Paris.")
+        with self.assertRaises(cloze.ValidationError) as cm:
+            cloze.restore(template, "The storming of the Bastille in Paris began the [[1:French Revolution]].", vary_numbers=True)
+        self.assertIn("not a calculation", str(cm.exception))
+
+    def test_typed_answer_cards_would_skip_new_number_alternates(self):
+        new = "With n = 24 items and p = 3 processes, each gets {{c1::8}} items; process 2 starts at item {{c2::16::index}}."
+        self.assertFalse(cloze.same_ordinal_order(MATH, new))
+
+
 class EngineTests(unittest.TestCase):
     def run_jobs(self, engine, jobs):
         done = threading.Event()

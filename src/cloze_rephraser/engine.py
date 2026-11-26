@@ -35,6 +35,7 @@ class Result:
     reason: str = ""
     attempts: int = 0
     api_kind: str = ""
+    math: bool = False  # a calculation given new numbers (cloze answers differ from the note)
 
     @property
     def ok(self) -> bool:
@@ -47,6 +48,7 @@ def generate(
     *,
     avoid: list[str] | None = None,
     check: ChatFn | None = None,
+    math_check: ChatFn | None = None,
     max_attempts: int = 2,
     min_words: int = 3,
     max_chars: int = 3000,
@@ -55,7 +57,11 @@ def generate(
         template = cloze.analyze_field(field_text, min_words=min_words, max_chars=max_chars)
     except cloze.Unsupported as e:
         return Result(None, "unsupported", str(e))
-    base = prompt.build_messages(template.llm_text, [cloze.prompt_plain(a) for a in (avoid or [])])
+    # New numbers are only allowed when there is a checker to verify them.
+    allow_math = math_check is not None
+    base = prompt.build_messages(
+        template.llm_text, [cloze.prompt_plain(a) for a in (avoid or [])], allow_math=allow_math
+    )
     messages = base
     budget = prompt.max_tokens_for(template.llm_text)
     reason = ""
@@ -66,8 +72,10 @@ def generate(
             output = chat(messages, budget)
         except ApiError as e:
             return Result(None, "api", e.message, attempts, e.kind)
+        is_math, text = prompt.split_flag(output)
+        is_math = is_math and allow_math
         try:
-            rewritten = cloze.restore(template, output)
+            rewritten = cloze.restore(template, text, vary_numbers=is_math)
         except cloze.ValidationError as e:
             reason = str(e)
             messages = prompt.retry_messages(base, output, reason)
@@ -76,6 +84,22 @@ def generate(
             reason = "same as a wording that is already stored"
             messages = prompt.retry_messages(base, output, reason)
             continue
+        if is_math:
+            # The answers changed, so nothing can be compared with the note.
+            # A second call works the new numbers through.
+            try:
+                reply = math_check(  # type: ignore[misc]
+                    prompt.math_check_messages(cloze.prompt_plain(field_text), cloze.prompt_plain(rewritten)),
+                    prompt.MATH_CHECK_MAX_TOKENS,
+                )
+            except ApiError as e:
+                return Result(None, "api", e.message, attempts, e.kind)
+            objection = prompt.math_check_verdict(reply)
+            if objection:
+                reason = f"the new numbers do not hold up: {objection}"
+                messages = prompt.retry_messages(base, output, reason)
+                continue
+            return Result(rewritten, "ok", "", attempts, math=True)
         if check is not None:
             # The rules above cannot see grammar or meaning; ask for a second opinion.
             try:

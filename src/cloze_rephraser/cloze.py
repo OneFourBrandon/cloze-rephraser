@@ -25,7 +25,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-PROMPT_VERSION = "2"
+PROMPT_VERSION = "3"
 
 _MARKER = re.compile(r"\{\{c(\d+)::|\}\}")
 _HAS_CLOZE = re.compile(r"\{\{c\d+::")
@@ -414,12 +414,53 @@ def _stray_angles(free_text: str) -> int:
     return rest.count("<") + rest.count(">")
 
 
-def restore(template: Template, output: str) -> str:
-    """Turn model output back into field text, or raise ``ValidationError``."""
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_CLOZE_OPEN = re.compile(r"\{\{c\d+::")
+
+
+def numbers_in(text: str) -> list[str]:
+    return _NUMBER.findall(text)
+
+
+def _shape(text: str) -> str:
+    """The text with every number blanked: what must stay fixed in a number problem."""
+    return _NUMBER.sub("#", _norm(text))
+
+
+def _renumber(raw: str, visible: str, edited: str) -> str | None:
+    """``raw`` with its numbers replaced by those of ``edited``, or None when
+    the edit touches anything but numbers, or the span is not plain enough to
+    map the numbers back safely (nested deletions, markup, a hint with digits)."""
+    if _shape(edited) != _shape(visible):
+        return None
+    opener = _CLOZE_OPEN.match(raw)
+    start = opener.end() if opener else 0
+    spots = list(_NUMBER.finditer(raw, start))
+    if [m.group() for m in spots] != numbers_in(visible):
+        return None
+    new = numbers_in(edited)
+    out, pos = [], 0
+    for m, value in zip(spots, new):
+        out.append(raw[pos:m.start()])
+        out.append(value)
+        pos = m.end()
+    out.append(raw[pos:])
+    return "".join(out)
+
+
+def restore(template: Template, output: str, vary_numbers: bool = False) -> str:
+    """Turn model output back into field text, or raise ``ValidationError``.
+
+    ``vary_numbers`` is for a calculation rewritten with new numbers: numbers
+    inside locked tokens may then differ, and nothing else inside them.
+    """
     out = _clean_output(output)
     if not out:
         raise ValidationError("empty output")
+    if vary_numbers and len(numbers_in(plain_text(prompt_plain(template.source)))) < 2:
+        raise ValidationError("not a calculation: answer with math-problem: false and leave every token unchanged")
     seen: set[int] = set()
+    replaced: dict[int, str] = {}
     for m in TOKEN_RE.finditer(out):
         idx = int(m.group(1))
         if idx < 1 or idx > len(template.atoms):
@@ -427,22 +468,47 @@ def restore(template: Template, output: str) -> str:
         if idx in seen:
             raise ValidationError(f"token {idx} used more than once")
         if _norm(m.group(2)) != _norm(template.visibles[idx - 1]):
-            raise ValidationError(f"token {idx} was edited")
+            if not vary_numbers:
+                raise ValidationError(f"token {idx} was edited")
+            raw = _renumber(template.atoms[idx - 1], template.visibles[idx - 1], m.group(2))
+            if raw is None:
+                raise ValidationError(f"token {idx}: only the numbers inside it may change")
+            replaced[idx] = raw
         seen.add(idx)
     if len(seen) != len(template.atoms):
         missing = sorted(set(range(1, len(template.atoms) + 1)) - seen)
         raise ValidationError(f"missing token(s) {missing}")
 
-    restored = TOKEN_RE.sub(lambda m: template.atoms[int(m.group(1)) - 1], out)
+    restored = TOKEN_RE.sub(
+        lambda m: replaced.get(int(m.group(1)), template.atoms[int(m.group(1)) - 1]), out
+    )
     try:
         again = build_template(restored)
     except Unsupported as e:
         raise ValidationError(f"broken markup: {e}") from None
 
-    if Counter(again.atoms) != Counter(template.atoms):
-        raise ValidationError("protected spans changed")
-    if cloze_signature(restored) != cloze_signature(template.source):
-        raise ValidationError("cloze deletions changed")
+    if vary_numbers:
+        if Counter(map(_shape, again.atoms)) != Counter(map(_shape, template.atoms)):
+            raise ValidationError("protected spans changed")
+        shape = lambda text: sorted((c.ordinal, _shape(c.answer), c.hint) for c in all_clozes(text))  # noqa: E731
+        if shape(restored) != shape(template.source):
+            raise ValidationError("cloze deletions changed in more than their numbers")
+        old, new = numbers_in(prompt_plain(template.source)), numbers_in(prompt_plain(restored))
+        if sorted(old) == sorted(new):
+            raise ValidationError("marked as a calculation but no number was changed")
+        # Same kind of numbers as the note: no finer decimals, nothing far larger.
+        places = lambda n: len(n.partition(".")[2])  # noqa: E731
+        if max(map(places, new)) > max(map(places, old)):
+            raise ValidationError(
+                "the new numbers have more decimal places than the original's; pick givens that come out as evenly"
+            )
+        if max(map(float, new)) > max(20.0, 3 * max(map(float, old))):
+            raise ValidationError("the new numbers are much larger than the original's; stay in the same range")
+    else:
+        if Counter(again.atoms) != Counter(template.atoms):
+            raise ValidationError("protected spans changed")
+        if cloze_signature(restored) != cloze_signature(template.source):
+            raise ValidationError("cloze deletions changed")
     if Counter(map(_collapse, again.tags)) != Counter(map(_collapse, template.tags)):
         raise ValidationError("HTML tags changed")
     if _balanced(template.tags):
@@ -460,7 +526,7 @@ def restore(template: Template, output: str) -> str:
 
     # The sentence around a deletion must not give the hidden answer away.
     lowered_before, lowered_after = before.casefold(), after.casefold()
-    for idx in template.cloze_atoms:
+    for idx in [] if vary_numbers else template.cloze_atoms:
         answer = _norm(plain_text(template.visibles[idx]))
         if len(answer) >= 4 and lowered_after.count(answer) > lowered_before.count(answer):
             raise ValidationError("answer leaked into the sentence")

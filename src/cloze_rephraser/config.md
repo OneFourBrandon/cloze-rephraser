@@ -11,6 +11,7 @@ Use **Tools → Cloze Rephraser…** (or the Config button here) for the setting
 - `temperature`: sampling temperature for the model (0 to 1.5).
 - `timeout_seconds`: give up on a model call after this long.
 - `check_rewording`: after a rewording passes the fixed rules, ask the model once more whether it is grammatical and says the same as the original; a "no" counts as a failed attempt. Doubles the number of calls.
+- `vary_math_numbers`: on a card that is a worked calculation, let the model change the numbers (including those in the hidden answers) to a new, consistent instance of the same calculation. A second call recomputes it and rejects it if a number is wrong or the numbers are of a different kind than the original's.
 - `max_attempts`: model calls per rewrite when the output fails validation.
 - `min_words`: skip fields with fewer words than this around the deletions.
 - `max_chars`: skip fields longer than this.

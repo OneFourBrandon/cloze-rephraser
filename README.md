@@ -46,6 +46,7 @@ In the dialog:
 | Model ID | `~deepseek/deepseek-flash-latest` | Any OpenRouter model ID. This is the same model Anki Explainer uses by default. |
 | Show the original the first time a card is seen | on | A card you have never reviewed shows the note's own text. Rephrasing starts at its second showing. |
 | Check each rewording for grammar and meaning | on | A second call that rejects rewordings that read wrongly or change the meaning. |
+| Give calculation cards new numbers | on | See "Calculation cards get new numbers" below. |
 | Alternates stored per note | 5 | How many different wordings to keep per note. See the policy below. |
 | Cards prepared ahead | 1 | How many upcoming cards get a wording generated before you reach them. |
 | Show original text shortcut | `Alt+O` | Toggles between the reworded and the original card. |
@@ -94,6 +95,22 @@ Left as they are:
 - Everything outside the reviewer: browser, previewer, card layout, exports, sync.
 
 On `{{type:cloze:…}}` cards, alternates that would change the order of deletions sharing a number are not used, because Anki checks typed answers in note order.
+
+## Calculation cards get new numbers
+
+A card that is a worked calculation, such as
+
+> `With n = 16 items and p = 4 processes, each process gets {{c1::4}} items.`
+
+would be easy to answer from memory however the sentence is worded. For these, the model may write a new instance of the same calculation instead ("With n = 24 items and p = 3 processes, each process gets **8** items"). This is the only case in which the hidden answer shown differs from the one in your note. The note itself is still never changed, and the Base card button shows it.
+
+- The model marks such an output with a first line `math-problem: true`. Only then may numbers inside locked tokens differ, and nothing but numbers: the words, symbols and format inside each deletion must stay as they are.
+- Fixed rules reject a new version whose numbers have more decimal places than the original's or are much larger, or in which no number changed.
+- A second call then works the new numbers through and rejects the version if any stated number is wrong, the kind of problem changed, or a result became trivial. Without an "OK" from this check the version is not stored.
+- Numbers that are facts (dates, constants, sizes fixed by a definition, numbers in code) are left alone; those cards are reworded as usual.
+- Cards with a type-in-the-answer box never get new numbers, because Anki compares what you type with the note's own answer.
+
+*Give calculation cards new numbers* in the settings turns this off.
 
 ## Failures
 
