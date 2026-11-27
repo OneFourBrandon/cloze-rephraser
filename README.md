@@ -16,14 +16,18 @@ Your notes are never modified. Every alternate wording is generated from the not
 
 ## Install
 
-Needs Anki 25.02 or newer.
+Needs Anki 25.02 or newer, on Windows, macOS or Linux.
 
-1. Run `python tools/build.py`. It writes `dist/cloze_rephraser.ankiaddon`.
-2. In Anki: **Tools → Add-ons → Install from file…**, pick that file, restart Anki.
+1. Download `cloze_rephraser.ankiaddon` from the [latest release](https://github.com/OneFourBrandon/cloze-rephraser/releases/latest).
+2. In Anki, open **Tools → Add-ons → Install from file…** and pick the downloaded file.
+3. Restart Anki.
+4. Set your OpenRouter key as described in the next section. Until then the add-on does nothing.
 
-Or copy the folder `src/cloze_rephraser` to `%APPDATA%\Anki2\addons21\cloze_rephraser` and restart Anki.
+To update, install the newer file the same way. Your key, settings and stored wordings are kept.
 
-It is independent of Anki Explainer and does not need it.
+To build the file yourself instead, clone this repository and run `python tools/build.py`; it writes `dist/cloze_rephraser.ankiaddon`. You can also copy the folder `src/cloze_rephraser` into Anki's add-ons folder (**Tools → Add-ons → View Files** shows where it is) and restart Anki.
+
+The add-on is independent of Anki Explainer and does not need it.
 
 ## Set the API key
 
